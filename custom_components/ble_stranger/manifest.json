@@ -1,0 +1,12 @@
+{
+  "domain": "ble_stranger",
+  "name": "BLE Stranger",
+  "codeowners": ["@potat0man"],
+  "dependencies": ["bluetooth"],
+  "documentation": "https://github.com/potat0man/home-assistant-ble-stranger",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/potat0man/home-assistant-ble-stranger/issues",
+  "requirements": [],
+  "version": "2026.12.16.2213"
+}

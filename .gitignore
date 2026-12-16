@@ -1,0 +1,7 @@
+.git
+venv
+.idea
+.DS_Store
+release.sh
+__pycache__/
+*.pyc
