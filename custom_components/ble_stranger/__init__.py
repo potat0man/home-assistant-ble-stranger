@@ -5,23 +5,35 @@ import voluptuous as vol
 from bluetooth_data_tools import monotonic_time_coarse
 
 from homeassistant.components import bluetooth
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
 
-DOMAIN = "ble_stranger"
+from .const import (
+    CONF_COOLDOWN,
+    CONF_KNOWN_ADDRESSES,
+    CONF_KNOWN_TRACKERS,
+    CONF_MARGIN,
+    CONF_OUTDOOR_SCANNERS,
+    CONF_RSSI_MIN,
+    DOMAIN,
+)
+
 FRESH = 15  # s: ignore adverts older than this
 
+# Only read once, to import an old YAML setup into a config entry.
 CONFIG_SCHEMA = vol.Schema(
     {
         DOMAIN: vol.Schema(
             {
-                vol.Required("outdoor_scanners"): vol.All(cv.ensure_list, [cv.string]),
-                vol.Optional("rssi_min", default=-65): int,
-                vol.Optional("margin", default=5): int,
-                vol.Optional("cooldown", default=600): int,
-                vol.Optional("known_trackers", default=[]): cv.entity_ids,
-                vol.Optional("known_addresses", default=[]): vol.All(cv.ensure_list, [cv.string]),
+                vol.Required(CONF_OUTDOOR_SCANNERS): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional(CONF_RSSI_MIN): int,
+                vol.Optional(CONF_MARGIN): int,
+                vol.Optional(CONF_COOLDOWN): int,
+                vol.Optional(CONF_KNOWN_TRACKERS): cv.entity_ids,
+                vol.Optional(CONF_KNOWN_ADDRESSES): vol.All(cv.ensure_list, [cv.string]),
             }
         )
     },
@@ -29,10 +41,31 @@ CONFIG_SCHEMA = vol.Schema(
 )
 
 
-async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    cfg = config[DOMAIN]
-    outdoor = {s.upper() for s in cfg["outdoor_scanners"]}
-    static_known = {a.upper() for a in cfg["known_addresses"]}
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Import a YAML setup, if there is one."""
+    if DOMAIN in config:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "deprecated_yaml",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="deprecated_yaml",
+        )
+        # Aborts by itself when a config entry already exists (single_config_entry).
+        hass.async_create_task(
+            hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_IMPORT}, data=config[DOMAIN]
+            )
+        )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Start watching."""
+    cfg = entry.options
+    outdoor = set(cfg[CONF_OUTDOOR_SCANNERS])
+    static_known = set(cfg[CONF_KNOWN_ADDRESSES])
     fired: dict[str, float] = {}
 
     @callback
@@ -40,7 +73,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         now = monotonic_time_coarse()
         scanners = bluetooth.async_current_scanners(hass)
         known = static_known | {s.source.upper() for s in scanners}
-        for ent in cfg["known_trackers"]:
+        for ent in cfg[CONF_KNOWN_TRACKERS]:
             if (st := hass.states.get(ent)) and (a := st.attributes.get("current_address")):
                 known.add(a.upper())
 
@@ -59,9 +92,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                         row[2] = adv
 
         for addr, (out_r, in_r, adv) in seen.items():
-            if addr in known or out_r < cfg["rssi_min"] or out_r < in_r + cfg["margin"]:
+            if addr in known or out_r < cfg[CONF_RSSI_MIN] or out_r < in_r + cfg[CONF_MARGIN]:
                 continue
-            if now - fired.get(addr, -1e9) < cfg["cooldown"]:
+            if now - fired.get(addr, -1e9) < cfg[CONF_COOLDOWN]:
                 continue
             fired[addr] = now
             hass.bus.async_fire(
@@ -74,8 +107,13 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                     "manufacturer_ids": list(adv.manufacturer_data),
                 },
             )
-        for addr in [a for a, t in fired.items() if now - t > cfg["cooldown"]]:
+        for addr in [a for a, t in fired.items() if now - t > cfg[CONF_COOLDOWN]]:
             del fired[addr]
 
-    async_track_time_interval(hass, poll, timedelta(seconds=5))
+    entry.async_on_unload(async_track_time_interval(hass, poll, timedelta(seconds=5)))
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Stop watching (the timer is removed by async_on_unload)."""
     return True

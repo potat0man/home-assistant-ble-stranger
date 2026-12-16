@@ -15,28 +15,28 @@ Every 5 seconds it checks each proxy's recent advertisements (last 15 s). A devi
 
 ## Install
 
+Requires Home Assistant 2025.10 or newer.
+
 Marketplace → three dots → Custom repositories → `potat0man/home-assistant-ble-stranger`, category Integration → install → restart.
 
 ## Configuration
 
-`configuration.yaml` (or a package):
+Settings → Devices & services → Add integration → **BLE Stranger**. Change the settings later with the gear icon on the same page; they apply at once, without a restart.
 
-```yaml
-ble_stranger:
-  outdoor_scanners:        # Bluetooth source address of each outdoor proxy
-    - EC:DA:3B:C1:23:32
-    - 84:FC:E6:38:7D:12
-  rssi_min: -65            # default -65
-  margin: 5                # default 5 dB
-  cooldown: 600            # default 600 s, per address
-  known_trackers:          # their current_address is skipped
-    - device_tracker.private_ble_device_iphone
-  known_addresses: []      # fixed addresses to skip
-```
+| Setting | Default | |
+| --- | --- | --- |
+| Outdoor Bluetooth proxies | | The proxies that are outside. All others count as indoor. |
+| Minimum signal strength (`rssi_min`) | -65 dBm | Weaker devices are ignored. |
+| Louder outside than inside by (`margin`) | 5 dB | |
+| Cooldown per address (`cooldown`) | 600 s | |
+| Known phones and watches (`known_trackers`) | | Private BLE Device trackers; their current address is skipped. |
+| Known Bluetooth addresses (`known_addresses`) | | Fixed addresses to skip. |
 
-The source address of a proxy is the address in its Bluetooth config entry title (Settings → Devices & services → Bluetooth).
+Set the minimum signal strength above what your neighbours' devices read at the outdoor proxies, or they will trigger it.
 
-Set `rssi_min` above what your neighbours' devices read at the outdoor proxies, or they will trigger it.
+### Upgrading from YAML
+
+An existing `ble_stranger:` block is imported on the first start after the update. After that the YAML is ignored, and a notice under Settings → Repairs asks you to remove it.
 
 ## Event
 

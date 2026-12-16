@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up BLE Stranger",
+        "description": "Choose which Bluetooth proxies are outside. All others count as indoor.",
+        "data": {
+          "outdoor_scanners": "Outdoor Bluetooth proxies",
+          "rssi_min": "Minimum signal strength",
+          "margin": "Louder outside than inside by",
+          "cooldown": "Cooldown per address",
+          "known_trackers": "Known phones and watches",
+          "known_addresses": "Known Bluetooth addresses"
+        },
+        "data_description": {
+          "rssi_min": "Weaker devices are ignored. Set it above what your neighbours' devices read at the outdoor proxies.",
+          "margin": "How much louder an outdoor proxy must hear the device than every indoor proxy.",
+          "cooldown": "The same address is not reported again for this long.",
+          "known_trackers": "Private BLE Device trackers to ignore, even when their address rotates.",
+          "known_addresses": "Fixed addresses to ignore, such as AA:BB:CC:DD:EE:FF."
+        }
+      }
+    },
+    "error": {
+      "no_outdoor_scanner": "Select at least one outdoor proxy.",
+      "invalid_address": "Every address must look like AA:BB:CC:DD:EE:FF."
+    },
+    "abort": {
+      "no_scanners": "No Bluetooth proxy or adapter is online. Set one up first, then try again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "BLE Stranger settings",
+        "description": "Choose which Bluetooth proxies are outside. All others count as indoor.",
+        "data": {
+          "outdoor_scanners": "Outdoor Bluetooth proxies",
+          "rssi_min": "Minimum signal strength",
+          "margin": "Louder outside than inside by",
+          "cooldown": "Cooldown per address",
+          "known_trackers": "Known phones and watches",
+          "known_addresses": "Known Bluetooth addresses"
+        },
+        "data_description": {
+          "rssi_min": "Weaker devices are ignored. Set it above what your neighbours' devices read at the outdoor proxies.",
+          "margin": "How much louder an outdoor proxy must hear the device than every indoor proxy.",
+          "cooldown": "The same address is not reported again for this long.",
+          "known_trackers": "Private BLE Device trackers to ignore, even when their address rotates.",
+          "known_addresses": "Fixed addresses to ignore, such as AA:BB:CC:DD:EE:FF."
+        }
+      }
+    },
+    "error": {
+      "no_outdoor_scanner": "Select at least one outdoor proxy.",
+      "invalid_address": "Every address must look like AA:BB:CC:DD:EE:FF."
+    }
+  },
+  "issues": {
+    "deprecated_yaml": {
+      "title": "Remove BLE Stranger from configuration.yaml",
+      "description": "BLE Stranger is now configured in the UI and your YAML settings have been imported. The YAML is no longer used: remove the `ble_stranger:` block from your configuration and restart Home Assistant.\n\nTo change the settings, go to Settings > Devices & services > BLE Stranger > Configure."
+    }
+  }
+}
