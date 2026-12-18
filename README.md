@@ -30,7 +30,10 @@ Settings → Devices & services → Add integration → **BLE Stranger**. Change
 | Louder outside than inside by (`margin`) | 5 dB | |
 | Cooldown per address (`cooldown`) | 600 s | |
 | Known phones and watches (`known_trackers`) | | Private BLE Device trackers; their current address is skipped. |
-| Known Bluetooth addresses (`known_addresses`) | | Fixed addresses to skip. |
+| Add devices heard nearby | | Pick from the devices Home Assistant hears right now (the same list as Settings → Bluetooth → Advertisement monitor). They are added to the known devices with their broadcast name. |
+| Known Bluetooth devices (`known_addresses`) | | Devices with a fixed address to skip, each with a name of your choice. |
+
+Phones, Apple devices and some earbuds change their address every few minutes, so adding them by address only works briefly; the picker marks these "changes address". Use Known phones and watches for them.
 
 Set the minimum signal strength above what your neighbours' devices read at the outdoor proxies, or they will trigger it.
 

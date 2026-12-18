@@ -12,6 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
+    CONF_ADDRESS,
     CONF_COOLDOWN,
     CONF_KNOWN_ADDRESSES,
     CONF_KNOWN_TRACKERS,
@@ -61,11 +62,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Upgrade settings saved by older versions."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        # 1.1 stored known addresses as bare strings; 1.2 stores {address, name}.
+        from .config_flow import known_device
+
+        options = dict(entry.options)
+        options[CONF_KNOWN_ADDRESSES] = [
+            known_device(a) for a in options.get(CONF_KNOWN_ADDRESSES, [])
+        ]
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start watching."""
     cfg = entry.options
     outdoor = set(cfg[CONF_OUTDOOR_SCANNERS])
-    static_known = set(cfg[CONF_KNOWN_ADDRESSES])
+    static_known = {d[CONF_ADDRESS] for d in cfg[CONF_KNOWN_ADDRESSES]}
     fired: dict[str, float] = {}
 
     @callback

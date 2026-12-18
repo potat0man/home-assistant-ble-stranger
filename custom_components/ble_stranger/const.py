@@ -8,6 +8,9 @@ CONF_MARGIN = "margin"
 CONF_COOLDOWN = "cooldown"
 CONF_KNOWN_TRACKERS = "known_trackers"
 CONF_KNOWN_ADDRESSES = "known_addresses"
+CONF_ADD_NEARBY = "add_nearby"
+CONF_ADDRESS = "address"
+CONF_NAME = "name"
 
 DEFAULTS = {
     CONF_RSSI_MIN: -65,
