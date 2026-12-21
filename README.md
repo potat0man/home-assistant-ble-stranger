@@ -9,9 +9,9 @@ It reads the advertisements Home Assistant already collects from its Bluetooth p
 Every 5 seconds it checks each proxy's recent advertisements (last 15 s). A device is reported when:
 
 - an outdoor proxy hears it at `rssi_min` or stronger, and
-- that is at least `margin` dB louder than on every indoor proxy, and
-- it is not a proxy itself, not in `known_addresses`, and not the `current_address` of a `known_trackers` entity (Private BLE Device trackers carry it), and
-- the same address was not reported in the last `cooldown` seconds.
+- that is at least `margin` dB louder than on every indoor proxy in the last 60 s, and
+- it is not a proxy itself, not in `known_addresses`, and not an address of a `known_trackers` device (all its rotating addresses are recognised, using the key in Private BLE Device), and
+- the same address did not meet these conditions in the last `cooldown` seconds. A device that stays is reported once, and again only after it was gone that long.
 
 ## Install
 
@@ -29,7 +29,7 @@ Settings → Devices & services → Add integration → **BLE Stranger**. Change
 | Minimum signal strength (`rssi_min`) | -65 dBm | Weaker devices are ignored. |
 | Louder outside than inside by (`margin`) | 5 dB | |
 | Cooldown per address (`cooldown`) | 600 s | |
-| Known phones and watches (`known_trackers`) | | Private BLE Device trackers; their current address is skipped. |
+| Known phones and watches (`known_trackers`) | | Private BLE Device trackers to skip. |
 | Add devices heard nearby | | Pick from the devices Home Assistant hears right now (the same list as Settings → Bluetooth → Advertisement monitor). They are added to the known devices with their broadcast name. |
 | Known Bluetooth devices (`known_addresses`) | | Devices with a fixed address to skip, each with a name of your choice. |
 
@@ -58,4 +58,4 @@ actions:
 ## Limits
 
 - Only devices that advertise: iPhones, Apple Watches and AirPods do constantly; many Android phones don't.
-- Phones rotate their address about every 15 minutes, so a device that stays outside is reported again after each rotation.
+- Phones rotate their address about every 15 minutes, so a phone that stays outside is reported again after each rotation.

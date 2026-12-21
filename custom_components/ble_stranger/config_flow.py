@@ -1,5 +1,6 @@
 """UI setup and options for BLE Stranger."""
 import re
+from collections.abc import Iterable
 from typing import Any
 
 import voluptuous as vol
@@ -12,6 +13,7 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     EntityFilterSelectorConfig,
@@ -43,23 +45,47 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
+from .helpers import device_name, is_tracked, tracker_ciphers
 
 TITLE = "BLE Stranger"
 MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
 APPLE = 76
 
 
+def _scanner_name(hass: HomeAssistant, source: str, fallback: str) -> str:
+    """Name a proxy after the device it runs on: a Shelly without a name calls itself just " (MAC)"."""
+    entry = hass.config_entries.async_entry_for_domain_unique_id("bluetooth", source)
+    device_id = entry and entry.data.get("source_device_id")
+    device = dr.async_get(hass).async_get(device_id) if device_id else None
+    name = device and (device.name_by_user or device.name)
+    return f"{name} ({source})" if name else fallback
+
+
 def _scanner_names(hass: HomeAssistant) -> dict[str, str]:
     """Return {source address: name} of the Bluetooth scanners online right now."""
     if "bluetooth" not in hass.config.components:
         return {}
-    return {s.source.upper(): s.name for s in bluetooth.async_current_scanners(hass)}
+    return {
+        s.source.upper(): _scanner_name(hass, s.source, s.name)
+        for s in bluetooth.async_current_scanners(hass)
+    }
 
 
-def _nearby(hass: HomeAssistant, skip: set[str]) -> dict[str, tuple[str, str]]:
+def _changes_address(address: str, manufacturer_ids: Iterable[int]) -> bool:
+    """Tell whether this address is probably temporary."""
+    first = int(address[:2], 16)
+    if first & 0xC0 == 0x40 or APPLE in manufacturer_ids:  # resolvable, or nearly any Apple device
+        return True
+    return first & 0xC0 == 0 and first & 0x03 != 0  # random non-resolvable, not a vendor's address
+
+
+def _nearby(
+    hass: HomeAssistant, skip: set[str], trackers: Iterable[str]
+) -> dict[str, tuple[str, str]]:
     """Return {address: (name, label)} of devices heard now, as in the advertisement monitor."""
     if "bluetooth" not in hass.config.components:
         return {}
+    ciphers = tracker_ciphers(hass, trackers)
     found = {}
     for info in sorted(
         bluetooth.async_discovered_service_info(hass, connectable=False), key=lambda i: -i.rssi
@@ -67,10 +93,11 @@ def _nearby(hass: HomeAssistant, skip: set[str]) -> dict[str, tuple[str, str]]:
         address = info.address.upper()
         if address in skip or address in found or not MAC.fullmatch(address):
             continue
-        name = info.name if info.name.upper().replace("-", ":") != address else ""
+        if is_tracked(ciphers, address):
+            continue
+        name = device_name(info.name, address)
         label = f"{name or 'Unnamed device'} ({address}) · {info.rssi} dBm"
-        # Random resolvable addresses (and nearly all Apple devices) change every ~15 minutes.
-        if int(address[:2], 16) & 0xC0 == 0x40 or APPLE in info.manufacturer_data:
+        if _changes_address(address, info.manufacturer_data):
             label += " · changes address"
         found[address] = (name, label)
     # Named devices first, each group loudest first.
@@ -190,9 +217,12 @@ def _form_values(values: dict[str, Any]) -> dict[str, Any]:
     return {CONF_OUTDOOR_SCANNERS: [], **values, CONF_ADD_NEARBY: []}
 
 
-def _skip(hass: HomeAssistant, scanners: dict[str, str], known: list[dict[str, str]]) -> set[str]:
-    """Addresses not worth offering in the picker: proxies and devices already known."""
-    return set(scanners) | {d[CONF_ADDRESS] for d in known}
+def _offer(
+    hass: HomeAssistant, scanners: dict[str, str], values: dict[str, Any]
+) -> dict[str, tuple[str, str]]:
+    """Devices for the picker: those nearby, without proxies and devices already known."""
+    skip = set(scanners) | {d[CONF_ADDRESS] for d in values[CONF_KNOWN_ADDRESSES]}
+    return _nearby(hass, skip, values[CONF_KNOWN_TRACKERS])
 
 
 class BleStrangerConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -200,6 +230,9 @@ class BleStrangerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
     MINOR_VERSION = 2
+
+    # What the picker offered, so a picked device keeps its name if it is gone by the time you submit.
+    _offered: dict[str, tuple[str, str]] = {}
 
     @staticmethod
     @callback
@@ -211,20 +244,19 @@ class BleStrangerConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask for the settings."""
         errors: dict[str, str] = {}
         scanners = _scanner_names(self.hass)
-        nearby = _nearby(self.hass, set(scanners))
         values: dict[str, Any] = DEFAULTS
         if user_input is not None:
-            values = _normalize(user_input, nearby)
+            values = _normalize(user_input, self._offered)
             if not (errors := _errors(values)):
                 return self.async_create_entry(title=TITLE, data={}, options=values)
 
         if not scanners:
             return self.async_abort(reason="no_scanners")
-        nearby = _nearby(self.hass, _skip(self.hass, scanners, values[CONF_KNOWN_ADDRESSES]))
+        self._offered = _offer(self.hass, scanners, values)
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(scanners, nearby), _form_values(values)
+                _schema(scanners, self._offered), _form_values(values)
             ),
             errors=errors,
         )
@@ -237,23 +269,27 @@ class BleStrangerConfigFlow(ConfigFlow, domain=DOMAIN):
 class BleStrangerOptionsFlow(OptionsFlowWithReload):
     """Change the settings later."""
 
+    _offered: dict[str, tuple[str, str]] = {}  # as in the config flow
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask for the settings."""
         errors: dict[str, str] = {}
         current = self.config_entry.options
         # Keep configured proxies selectable while they are offline.
-        scanners = {s: s for s in current[CONF_OUTDOOR_SCANNERS]} | _scanner_names(self.hass)
+        scanners = {
+            s: _scanner_name(self.hass, s, s) for s in current[CONF_OUTDOOR_SCANNERS]
+        } | _scanner_names(self.hass)
         values: dict[str, Any] = dict(current)
         if user_input is not None:
-            values = _normalize(user_input, _nearby(self.hass, set(scanners)))
+            values = _normalize(user_input, self._offered)
             if not (errors := _errors(values)):
                 return self.async_create_entry(data=values)
 
-        nearby = _nearby(self.hass, _skip(self.hass, scanners, values[CONF_KNOWN_ADDRESSES]))
+        self._offered = _offer(self.hass, scanners, values)
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                _schema(scanners, nearby), _form_values(values)
+                _schema(scanners, self._offered), _form_values(values)
             ),
             errors=errors,
         )

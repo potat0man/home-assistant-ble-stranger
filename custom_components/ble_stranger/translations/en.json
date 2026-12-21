@@ -16,7 +16,7 @@
         "data_description": {
           "rssi_min": "Weaker devices are ignored. Set it above what your neighbours' devices read at the outdoor proxies.",
           "margin": "How much louder an outdoor proxy must hear the device than every indoor proxy.",
-          "cooldown": "The same address is not reported again for this long.",
+          "cooldown": "The same address is reported again only after it was gone for this long.",
           "known_trackers": "Private BLE Device trackers to ignore, even when their address rotates.",
           "known_addresses": "Devices with a fixed address to ignore. Give each one a name so you can tell them apart.",
           "add_nearby": "Pick devices from those Home Assistant hears right now, as in the advertisement monitor. They are added to Known Bluetooth devices when you submit. Devices marked \"changes address\" (such as phones) will look unknown again within minutes: use Known phones and watches for those."
@@ -48,7 +48,7 @@
         "data_description": {
           "rssi_min": "Weaker devices are ignored. Set it above what your neighbours' devices read at the outdoor proxies.",
           "margin": "How much louder an outdoor proxy must hear the device than every indoor proxy.",
-          "cooldown": "The same address is not reported again for this long.",
+          "cooldown": "The same address is reported again only after it was gone for this long.",
           "known_trackers": "Private BLE Device trackers to ignore, even when their address rotates.",
           "known_addresses": "Devices with a fixed address to ignore. Give each one a name so you can tell them apart.",
           "add_nearby": "Pick devices from those Home Assistant hears right now, as in the advertisement monitor. They are added to Known Bluetooth devices when you submit. Devices marked \"changes address\" (such as phones) will look unknown again within minutes: use Known phones and watches for those."

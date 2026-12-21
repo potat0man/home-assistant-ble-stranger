@@ -21,8 +21,11 @@ from .const import (
     CONF_RSSI_MIN,
     DOMAIN,
 )
+from .helpers import device_name, is_tracked, tracker_ciphers
 
-FRESH = 15  # s: ignore adverts older than this
+FRESH = 15  # s: ignore outdoor adverts older than this
+# s: indoor proxies often miss a device for a while, which would make it look like it is only outside
+INDOOR_FRESH = 60
 
 # Only read once, to import an old YAML setup into a config entry.
 CONFIG_SCHEMA = vol.Schema(
@@ -83,7 +86,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     cfg = entry.options
     outdoor = set(cfg[CONF_OUTDOOR_SCANNERS])
     static_known = {d[CONF_ADDRESS] for d in cfg[CONF_KNOWN_ADDRESSES]}
-    fired: dict[str, float] = {}
+    ciphers = tracker_ciphers(hass, cfg[CONF_KNOWN_TRACKERS])
+    # Kept outside the entry, so saving the settings does not restart the cooldowns.
+    fired: dict[str, float] = hass.data.setdefault(DOMAIN, {})
 
     @callback
     def poll(_now) -> None:
@@ -99,7 +104,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             is_out = sc.source.upper() in outdoor
             stamps = sc.discovered_device_timestamps
             for addr, (_dev, adv) in sc.discovered_devices_and_advertisement_data.items():
-                if now - stamps.get(addr, 0) > FRESH:
+                if now - stamps.get(addr, 0) > (FRESH if is_out else INDOOR_FRESH):
                     continue
                 row = seen.setdefault(addr.upper(), [-127, -127, adv])
                 i = 0 if is_out else 1
@@ -111,16 +116,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for addr, (out_r, in_r, adv) in seen.items():
             if addr in known or out_r < cfg[CONF_RSSI_MIN] or out_r < in_r + cfg[CONF_MARGIN]:
                 continue
-            if now - fired.get(addr, -1e9) < cfg[CONF_COOLDOWN]:
+            # The tracker only has the newest address; right after a change the old one is still heard.
+            if is_tracked(ciphers, addr):
                 continue
-            fired[addr] = now
+            last = fired.get(addr, -1e9)
+            fired[addr] = now  # also while cooling down: a device that stays is reported once
+            if now - last < cfg[CONF_COOLDOWN]:
+                continue
             hass.bus.async_fire(
                 f"{DOMAIN}_detected",
                 {
                     "address": addr,
                     "rssi": out_r,
                     "indoor_rssi": in_r,
-                    "name": adv.local_name,
+                    "name": device_name(adv.local_name, addr) or None,
                     "manufacturer_ids": list(adv.manufacturer_data),
                 },
             )
