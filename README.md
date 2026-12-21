@@ -1,49 +1,43 @@
-BLE Stranger integration for Home Assistant
+# BLE Stranger for Home Assistant
 
-Fires a `ble_stranger_detected` event when an unknown Bluetooth LE device is heard close to your outdoor Bluetooth proxies and louder there than on any indoor proxy.
+Fires a `ble_stranger_detected` event when an unknown Bluetooth LE device is heard close to your outdoor Bluetooth proxies, and louder there than on any indoor one. Use it to get a notification when someone you don't know approaches.
 
-It reads the advertisements Home Assistant already collects from its Bluetooth proxies (ESPHome, Shelly), so it needs no extra hardware and creates no entities.
-
-## How it works
-
-Every 5 seconds it checks each proxy's recent advertisements (last 15 s). A device is reported when:
-
-- an outdoor proxy hears it at `rssi_min` or stronger, and
-- that is at least `margin` dB louder than on every indoor proxy in the last 60 s, and
-- it is not a proxy itself, not in `known_addresses`, and not an address of a `known_trackers` device (all its rotating addresses are recognised, using the key in Private BLE Device), and
-- the same address did not meet these conditions in the last `cooldown` seconds. A device that stays is reported once, and again only after it was gone that long.
+It uses the advertisements Home Assistant already collects from its Bluetooth proxies (ESPHome, Shelly) and adapters. You need at least one of them outside; indoor ones help to tell outside from inside. It creates no entities, only the event.
 
 ## Install
 
 Requires Home Assistant 2025.10 or newer.
 
-Marketplace → three dots → Custom repositories → `potat0man/home-assistant-ble-stranger`, category Integration → install → restart.
+1. Open Marketplace (HACS before Home Assistant 2026.11) → three dots → Custom repositories.
+2. Add `potat0man/home-assistant-ble-stranger` with category Integration, install it and restart Home Assistant.
+3. Go to Settings → Devices & services → Add integration → **BLE Stranger**.
 
-## Configuration
+## Settings
 
-Settings → Devices & services → Add integration → **BLE Stranger**. Change the settings later with the gear icon on the same page; they apply at once, without a restart.
+Change them later with the gear icon on the integration's page. They apply at once, without a restart.
 
-| Setting | Default | |
+| Setting | Default | What it does |
 | --- | --- | --- |
 | Outdoor Bluetooth proxies | | The proxies that are outside. All others count as indoor. |
-| Minimum signal strength (`rssi_min`) | -65 dBm | Weaker devices are ignored. |
-| Louder outside than inside by (`margin`) | 5 dB | |
-| Cooldown per address (`cooldown`) | 600 s | |
-| Known phones and watches (`known_trackers`) | | Private BLE Device trackers to skip. |
-| Add devices heard nearby | | Pick from the devices Home Assistant hears right now (the same list as Settings → Bluetooth → Advertisement monitor). They are added to the known devices with their broadcast name. |
-| Known Bluetooth devices (`known_addresses`) | | Devices with a fixed address to skip, each with a name of your choice. |
+| Minimum signal strength | -65 dBm | Weaker devices are ignored. |
+| Louder outside than inside by | 5 dB | How much louder an outdoor proxy must hear the device than every indoor proxy. |
+| Cooldown per address | 600 s | An address is reported again only after it was gone for this long. |
+| Known phones and watches | | [Private BLE Device](https://www.home-assistant.io/integrations/private_ble_device/) trackers to skip, whatever address they use at the moment. |
+| Add devices heard nearby | | Pick from the devices Home Assistant hears right now. They are added to the list below with their broadcast name. |
+| Known Bluetooth devices | | Devices with a fixed address to skip, each with a name of your choice. |
 
-Phones, Apple devices and some earbuds change their address every few minutes, so adding them by address only works briefly; the picker marks these "changes address". Use Known phones and watches for them.
-
-Set the minimum signal strength above what your neighbours' devices read at the outdoor proxies, or they will trigger it.
-
-### Upgrading from YAML
-
-An existing `ble_stranger:` block is imported on the first start after the update. After that the YAML is ignored, and a notice under Settings → Repairs asks you to remove it.
+- **Your own phones and watches** change their address regularly, so adding them by address works only briefly. Add them to Private BLE Device first, then select them under Known phones and watches. The nearby list marks such devices "changes address".
+- **Neighbours:** set the minimum signal strength above what their devices read at your outdoor proxies, or they will trigger it. Settings → Bluetooth → Advertisement monitor shows the current values.
 
 ## Event
 
-`ble_stranger_detected` with `address`, `rssi` (outdoor), `indoor_rssi` (-127 = not heard inside), `name`, `manufacturer_ids` (76 = Apple).
+| Field | Example | |
+| --- | --- | --- |
+| `address` | `D4:11:22:33:44:55` | |
+| `rssi` | `-58` | Strongest outdoor signal, in dBm. |
+| `indoor_rssi` | `-80` | Strongest indoor signal; `-127` means not heard inside. |
+| `name` | `Speaker` | Broadcast name, or `null`. Most phones don't send one. |
+| `manufacturer_ids` | `[76]` | Bluetooth company IDs; 76 is Apple. |
 
 ```yaml
 triggers:
@@ -52,10 +46,33 @@ triggers:
 actions:
   - action: notify.notify
     data:
-      message: "Unknown BLE device outside: {{ trigger.event.data.rssi }} dBm"
+      title: Unknown Bluetooth device outside
+      message: >-
+        {{ trigger.event.data.name or 'Unnamed device' }}
+        ({{ trigger.event.data.address }}), {{ trigger.event.data.rssi }} dBm
 ```
+
+To see events as they happen, listen to `ble_stranger_detected` in Developer tools → Events.
+
+## How it works
+
+Every 5 seconds it looks at what each proxy heard recently. A device is reported when all of these are true:
+
+- An outdoor proxy heard it in the last 15 s, at the minimum signal strength or stronger.
+- That is louder, by the set difference, than on every indoor proxy in the last 60 s. A device not heard inside at all passes.
+- It is not a proxy, a known device or a known phone or watch.
+- Its address did not meet these conditions during the cooldown. A device that stays is therefore reported once. Restarting Home Assistant clears the cooldowns.
 
 ## Limits
 
-- Only devices that advertise: iPhones, Apple Watches and AirPods do constantly; many Android phones don't.
-- Phones rotate their address about every 15 minutes, so a phone that stays outside is reported again after each rotation.
+- Only devices that advertise are seen. iPhones and Apple Watches do so nearly all the time; many Android phones don't.
+- A stranger's phone that stays outside is reported again each time its address changes, about every 15 minutes.
+- It can't tell direction or distance, only signal strength.
+
+## Upgrading from YAML
+
+Versions before 2026.12.16.2240 were set up in `configuration.yaml`. An existing `ble_stranger:` block is imported on the first start after the update. After that it is ignored, and a notice under Settings → Repairs asks you to remove it.
+
+## License
+
+[MIT](LICENSE)
