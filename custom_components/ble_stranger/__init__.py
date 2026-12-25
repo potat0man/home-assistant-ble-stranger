@@ -1,14 +1,17 @@
 """Fire `ble_stranger_detected` when an unknown BLE device is heard louder outside than inside."""
 from datetime import timedelta
+import time
 
 import voluptuous as vol
 from bluetooth_data_tools import monotonic_time_coarse
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
@@ -21,7 +24,7 @@ from .const import (
     CONF_RSSI_MIN,
     DOMAIN,
 )
-from .helpers import device_name, is_tracked, tracker_ciphers
+from .helpers import device_name, is_tracked, scanner_device_name, tracker_ciphers
 
 FRESH = 15  # s: ignore outdoor adverts older than this
 # s: indoor proxies often miss a device for a while, which would make it look like it is only outside
@@ -81,6 +84,21 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def _async_load_cooldowns(hass: HomeAssistant) -> dict[str, float]:
+    """Return when each address was last heard close by, also before a restart."""
+    store: Store[dict[str, float]] = Store(hass, 1, DOMAIN)
+    # Saved as wall time, because the monotonic clock starts again with the computer.
+    to_monotonic = monotonic_time_coarse() - time.time()
+
+    async def save(_event: Event) -> None:
+        if DOMAIN in hass.data:  # not removed in the meantime
+            to_wall = time.time() - monotonic_time_coarse()
+            await store.async_save({addr: t + to_wall for addr, t in hass.data[DOMAIN].items()})
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_FINAL_WRITE, save)
+    return {addr: t + to_monotonic for addr, t in (await store.async_load() or {}).items()}
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Start watching."""
     cfg = entry.options
@@ -88,7 +106,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     static_known = {d[CONF_ADDRESS] for d in cfg[CONF_KNOWN_ADDRESSES]}
     ciphers = tracker_ciphers(hass, cfg[CONF_KNOWN_TRACKERS])
     # Kept outside the entry, so saving the settings does not restart the cooldowns.
-    fired: dict[str, float] = hass.data.setdefault(DOMAIN, {})
+    if DOMAIN not in hass.data:
+        hass.data[DOMAIN] = await _async_load_cooldowns(hass)
+    fired: dict[str, float] = hass.data[DOMAIN]
 
     @callback
     def poll(_now) -> None:
@@ -99,21 +119,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             if (st := hass.states.get(ent)) and (a := st.attributes.get("current_address")):
                 known.add(a.upper())
 
-        seen: dict[str, list] = {}  # addr -> [outdoor rssi, indoor rssi, adv]
+        seen: dict[str, list] = {}  # addr -> [outdoor rssi, indoor rssi, adv, outdoor scanner]
         for sc in scanners:
             is_out = sc.source.upper() in outdoor
             stamps = sc.discovered_device_timestamps
             for addr, (_dev, adv) in sc.discovered_devices_and_advertisement_data.items():
-                if now - stamps.get(addr, 0) > (FRESH if is_out else INDOOR_FRESH):
+                # An adapter in this computer has no times, unless Home Assistant may manage
+                # Bluetooth. But Linux forgets devices it has not heard for 30 s, so all are recent.
+                if now - stamps.get(addr, now) > (FRESH if is_out else INDOOR_FRESH):
                     continue
-                row = seen.setdefault(addr.upper(), [-127, -127, adv])
+                row = seen.setdefault(addr.upper(), [-127, -127, adv, sc])
                 i = 0 if is_out else 1
                 if adv.rssi > row[i]:
                     row[i] = adv.rssi
                     if is_out:
-                        row[2] = adv
+                        row[2:] = adv, sc
 
-        for addr, (out_r, in_r, adv) in seen.items():
+        for addr, (out_r, in_r, adv, sc) in seen.items():
             if addr in known or out_r < cfg[CONF_RSSI_MIN] or out_r < in_r + cfg[CONF_MARGIN]:
                 continue
             # The tracker only has the newest address; right after a change the old one is still heard.
@@ -129,6 +151,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "address": addr,
                     "rssi": out_r,
                     "indoor_rssi": in_r,
+                    "proxy": scanner_device_name(hass, sc.source)
+                    or sc.name.removesuffix(f" ({sc.source})")
+                    or sc.source,
                     "name": device_name(adv.local_name, addr) or None,
                     "manufacturer_ids": list(adv.manufacturer_data),
                 },
@@ -143,3 +168,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Stop watching (the timer is removed by async_on_unload)."""
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Forget the cooldowns."""
+    hass.data.pop(DOMAIN, None)
+    await Store(hass, 1, DOMAIN).async_remove()
