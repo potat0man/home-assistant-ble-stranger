@@ -13,7 +13,6 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.selector import (
     EntityFilterSelectorConfig,
@@ -45,7 +44,7 @@ from .const import (
     DEFAULTS,
     DOMAIN,
 )
-from .helpers import device_name, is_tracked, tracker_ciphers
+from .helpers import device_name, is_tracked, scanner_device_name, tracker_ciphers
 
 TITLE = "BLE Stranger"
 MAC = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
@@ -53,11 +52,8 @@ APPLE = 76
 
 
 def _scanner_name(hass: HomeAssistant, source: str, fallback: str) -> str:
-    """Name a proxy after the device it runs on: a Shelly without a name calls itself just " (MAC)"."""
-    entry = hass.config_entries.async_entry_for_domain_unique_id("bluetooth", source)
-    device_id = entry and entry.data.get("source_device_id")
-    device = dr.async_get(hass).async_get(device_id) if device_id else None
-    name = device and (device.name_by_user or device.name)
+    """Return the name and address of a proxy."""
+    name = scanner_device_name(hass, source)
     return f"{name} ({source})" if name else fallback
 
 

@@ -1,10 +1,16 @@
 {
   "domain": "ble_stranger",
   "name": "BLE Stranger",
+  "categories": [
+    "presence_location"
+  ],
   "codeowners": [
     "@potat0man"
   ],
   "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
   "dependencies": [
     "bluetooth"
   ],
