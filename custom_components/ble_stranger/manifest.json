@@ -20,5 +20,5 @@
   "issue_tracker": "https://github.com/potat0man/home-assistant-ble-stranger/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2026.12.21.2116"
+  "version": "2026.12.25.0632"
 }
