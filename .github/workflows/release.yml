@@ -59,7 +59,7 @@ jobs:
       - name: Build release zip
         run: |
           cd custom_components/ble_stranger
-          zip -r "${GITHUB_WORKSPACE}/ble_stranger.zip" .
+          zip -r "${GITHUB_WORKSPACE}/ble_stranger.zip" . -x "*__pycache__*"
 
       - name: Create tag (manual dispatch only)
         if: github.event_name == 'workflow_dispatch'
